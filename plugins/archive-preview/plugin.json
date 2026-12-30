@@ -17,12 +17,24 @@
   "permissions": [
     {
       "kind": "process",
-      "command": "${plugin:dir}/bin/archive-preview",
+      "command": "${plugin:dir}/.winc-bin/archive-preview",
       "args": []
     }
   ],
   "main": {
-    "command": "${plugin:dir}/bin/archive-preview"
+    "command": "${plugin:dir}/.winc-bin/archive-preview",
+    "binaries": {
+      "macos-arm64": {
+        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.0/archive-preview-macos-arm64.zip",
+        "sha256": "65b98dcc66676d22c496311848d8ff46160265205b1288d3eca0bc73d44d06f0",
+        "size": 1300501
+      },
+      "macos-x64": {
+        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.0/archive-preview-macos-x64.zip",
+        "sha256": "64dba2991f4602a46c7db04d3b816a4e13418aa80821d61b82f0649d034116a8",
+        "size": 1439833
+      }
+    }
   },
   "contributes": {
     "pages": [
