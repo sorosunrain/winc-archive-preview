@@ -1,0 +1,9 @@
+build/
+dist/
+plugins/archive-preview/bin/
+__pycache__/
+target/
+.DS_Store
+
+.winc-bin/
+/docs/*.png

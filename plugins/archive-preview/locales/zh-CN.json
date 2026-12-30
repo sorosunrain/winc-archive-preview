@@ -1,0 +1,4 @@
+{
+  "name": "APK 与 ZIP 预览",
+  "description": "展开文件树，比较包体大小，浏览 DEX 类、Android 清单、图片与文本。支持加密 ZIP。"
+}

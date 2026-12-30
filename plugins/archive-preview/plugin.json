@@ -1,0 +1,53 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "code",
+  "id": "wp.plugin.winc.archive-preview",
+  "name": "%name%",
+  "description": "%description%",
+  "version": "1.0.0",
+  "winc": ">=0.4.0",
+  "license": "MIT",
+  "categories": [
+    "viewers"
+  ],
+  "platforms": [
+    "macos"
+  ],
+  "permissions": [
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/bin/archive-preview",
+      "args": []
+    }
+  ],
+  "main": {
+    "command": "${plugin:dir}/bin/archive-preview"
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "archive",
+        "title": "%name%",
+        "opens": [
+          "*.apk",
+          "*.Apk",
+          "*.aPk",
+          "*.APk",
+          "*.apK",
+          "*.ApK",
+          "*.aPK",
+          "*.APK",
+          "*.zip",
+          "*.Zip",
+          "*.zIp",
+          "*.ZIp",
+          "*.ziP",
+          "*.ZiP",
+          "*.zIP",
+          "*.ZIP"
+        ]
+      }
+    ]
+  }
+}
