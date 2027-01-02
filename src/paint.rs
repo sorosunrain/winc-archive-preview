@@ -5,18 +5,46 @@ use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
 
-pub const BG: u32 = 0x202226;
-pub const HEAD: u32 = 0x25282D;
-pub const COL: u32 = 0x2B2E34;
-pub const RULE: u32 = 0x393D45;
-pub const FG: u32 = 0xE3E6EC;
-pub const MUTED: u32 = 0xABB2BE;
-pub const DIM: u32 = 0x8E96A3;
-pub const BLUE: u32 = 0x82B3FF;
-pub const GREEN: u32 = 0x70D6A4;
-pub const GOLD: u32 = 0xE9B970;
-pub const PURPLE: u32 = 0xC399ED;
-pub const SELECT: u32 = 0x2C466E;
+// Named UI inks switch with the host. Archive image pixels bypass this palette.
+#[derive(Clone, Copy)]
+pub struct Ink(u32, u32);
+impl Ink {
+    fn rgb(self, dark: bool) -> u32 {
+        if dark {
+            self.0
+        } else {
+            self.1
+        }
+    }
+}
+
+pub const BG: Ink = Ink(0x202226, 0xFFFFFF);
+pub const HEAD: Ink = Ink(0x25282D, 0xF7F9FC);
+pub const COL: Ink = Ink(0x2B2E34, 0xEFF2F7);
+pub const RULE: Ink = Ink(0x393D45, 0xD5DBE5);
+pub const FG: Ink = Ink(0xE3E6EC, 0x202833);
+pub const MUTED: Ink = Ink(0xABB2BE, 0x49596C);
+pub const DIM: Ink = Ink(0x8E96A3, 0x59667A);
+pub const BLUE: Ink = Ink(0x82B3FF, 0x1255AC);
+pub const GREEN: Ink = Ink(0x70D6A4, 0x096B49);
+pub const GOLD: Ink = Ink(0xE9B970, 0x895300);
+pub const PURPLE: Ink = Ink(0xC399ED, 0x7243A3);
+pub const SELECT: Ink = Ink(0x2C466E, 0xDBEAFF);
+pub const SELECT_TEXT: Ink = Ink(0xF0F5FF, 0x11396A);
+pub const ACCENT: Ink = Ink(0x609FFA, 0x2466C6);
+pub const BUTTON: Ink = Ink(0x303339, 0xFFFFFF);
+pub const BUTTON_EDGE: Ink = Ink(0x484D55, 0xC7D0DC);
+pub const ACTIVE_EDGE: Ink = Ink(0x426493, 0x98BAE8);
+pub const ACTIVE: Ink = Ink(0x2C405D, 0xE3EFFF);
+pub const APK_BADGE: Ink = Ink(0x2E403D, 0xD9F3E9);
+pub const ZIP_BADGE: Ink = Ink(0x403B32, 0xFFF0D6);
+pub const METHOD_BADGE: Ink = Ink(0x443653, 0xF0E7FF);
+pub const THUMB: Ink = Ink(0x626B77, 0x8B98AB);
+pub const ACTIVE_TRACK: Ink = Ink(0x405B80, 0xBED4F1);
+pub const TRACK: Ink = Ink(0x30343A, 0xE5EAF1);
+pub const METER: Ink = Ink(0xF08042, 0xC05D1C);
+pub const INCREASE: Ink = Ink(0xF69D84, 0xB53F25);
+pub const HEX: Ink = Ink(0xB6C5D8, 0x304A66);
 
 struct Mask {
     x: i32,
@@ -52,6 +80,8 @@ impl Fonts {
             "/System/Library/Fonts/Hiragino Sans GB.ttc",
             "/System/Library/Fonts/STHeiti Light.ttc",
             "C:/Windows/Fonts/msyh.ttc",
+            "C:/Windows/Fonts/simsun.ttc",
+            "C:/Windows/Fonts/YuGothM.ttc",
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
             "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
         ];
@@ -119,6 +149,7 @@ pub struct PaintBox<'a> {
     pub h: f32,
     pub pix: Pixmap,
     pub scale: f32,
+    dark: bool,
     fonts: &'a mut Fonts,
     clip: [i32; 4],
 }
@@ -129,17 +160,19 @@ fn paint(tint: u32) -> Paint<'static> {
     p
 }
 impl<'a> PaintBox<'a> {
-    pub fn new(w: u32, h: u32, z: f32, fonts: &'a mut Fonts) -> Option<Self> {
+    pub fn new(w: u32, h: u32, z: f32, dark: bool, fonts: &'a mut Fonts) -> Option<Self> {
         if fonts.glyphs.len() > 5000 {
             fonts.glyphs.clear()
         }
         let mut pix = Pixmap::new(w, h)?;
-        pix.fill(Color::from_rgba8(32, 34, 38, 255));
+        let [_, r, g, b] = BG.rgb(dark).to_be_bytes();
+        pix.fill(Color::from_rgba8(r, g, b, 255));
         Some(Self {
             w: w as f32 / z,
             h: h as f32 / z,
             pix,
             scale: z,
+            dark,
             fonts,
             clip: [0, 0, w as i32, h as i32],
         })
@@ -147,12 +180,16 @@ impl<'a> PaintBox<'a> {
     fn transform(&self) -> Transform {
         Transform::from_scale(self.scale, self.scale)
     }
-    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: u32) {
+    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Ink) {
         if let Some(r) = Rect::from_xywh(x, y, w, h) {
-            self.pix.fill_rect(r, &paint(c), self.transform(), None)
+            // Axis-aligned rules can land between pixels at fractional widths.
+            // Snap them to the grid instead of rasterizing an antialiased hairline.
+            let mut solid = paint(c.rgb(self.dark));
+            solid.anti_alias = false;
+            self.pix.fill_rect(r, &solid, self.transform(), None)
         }
     }
-    pub fn round(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32) {
+    pub fn round(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Ink) {
         if w <= 0. || h <= 0. {
             return;
         }
@@ -169,17 +206,27 @@ impl<'a> PaintBox<'a> {
         b.quad_to(x, y, x + r, y);
         b.close();
         if let Some(path) = b.finish() {
-            self.pix
-                .fill_path(&path, &paint(c), FillRule::Winding, self.transform(), None)
+            self.pix.fill_path(
+                &path,
+                &paint(c.rgb(self.dark)),
+                FillRule::Winding,
+                self.transform(),
+                None,
+            )
         }
     }
-    pub fn dot(&mut self, x: f32, y: f32, r: f32, c: u32) {
+    pub fn dot(&mut self, x: f32, y: f32, r: f32, c: Ink) {
         if let Some(path) = PathBuilder::from_circle(x, y, r) {
-            self.pix
-                .fill_path(&path, &paint(c), FillRule::Winding, self.transform(), None)
+            self.pix.fill_path(
+                &path,
+                &paint(c.rgb(self.dark)),
+                FillRule::Winding,
+                self.transform(),
+                None,
+            )
         }
     }
-    pub fn stroke(&mut self, points: &[(f32, f32)], c: u32, width: f32) {
+    pub fn stroke(&mut self, points: &[(f32, f32)], c: Ink, width: f32) {
         let mut b = PathBuilder::new();
         b.move_to(points[0].0, points[0].1);
         for &(x, y) in &points[1..] {
@@ -192,8 +239,13 @@ impl<'a> PaintBox<'a> {
             ..Stroke::default()
         };
         if let Some(path) = b.finish() {
-            self.pix
-                .stroke_path(&path, &paint(c), &pen, self.transform(), None)
+            self.pix.stroke_path(
+                &path,
+                &paint(c.rgb(self.dark)),
+                &pen,
+                self.transform(),
+                None,
+            )
         }
     }
     pub fn clip_text(&mut self, x: f32, y: f32, w: f32, h: f32) {
@@ -218,7 +270,7 @@ impl<'a> PaintBox<'a> {
         x: f32,
         y: f32,
         width: f32,
-        color: u32,
+        color: Ink,
         pt: f32,
         style: u8,
         align: f32,
@@ -252,6 +304,7 @@ impl<'a> PaintBox<'a> {
         let mut start = x * z + (max - len).max(0.) * align;
         let width = self.pix.width() as usize;
         let buf = self.pix.data_mut();
+        let color = color.rgb(self.dark);
         let rgb = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
         let [x0, y0, x1, y1] = self.clip;
         for (ch, adv) in chars {
@@ -283,7 +336,7 @@ impl<'a> PaintBox<'a> {
         }
         len / z
     }
-    pub fn icon(&mut self, kind: &str, x: f32, y: f32, tint: u32) {
+    pub fn icon(&mut self, kind: &str, x: f32, y: f32, tint: Ink) {
         let path = |s: &mut Self, p: &[(f32, f32)]| {
             let points: Vec<_> = p.iter().map(|(a, b)| (x + a, y + b)).collect();
             s.stroke(&points, tint, 1.35);

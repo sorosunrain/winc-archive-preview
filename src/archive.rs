@@ -63,7 +63,6 @@ pub struct Archive {
     pub apk: bool,
     pub transfer: u64,
     pub files: Vec<Entry>,
-    pub challenge: Option<usize>,
     stamp: Option<SystemTime>,
     zip: ZipArchive<BufReader<File>>,
 }
@@ -190,19 +189,12 @@ impl Archive {
                 crc: f.crc32(),
             });
         }
-        let challenge = files
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.locked && !f.dir)
-            .min_by_key(|(_, f)| f.raw)
-            .map(|(i, _)| i);
         let mut this = Self {
             path: path.to_owned(),
             len,
             apk,
             transfer,
             files,
-            challenge,
             stamp,
             zip,
         };
@@ -397,7 +389,11 @@ impl Tree {
                         positions.insert(&f.name, i);
                     }
                     t.nodes[i].index = Some(idx);
-                    let rank = if a.apk && f.name == "classes.dex" {
+                    // Prefer a readable preview. A fully encrypted ZIP still opens
+                    // with a selected row, but waits for the user to open it.
+                    let rank = if f.locked {
+                        3
+                    } else if a.apk && f.name == "classes.dex" {
                         0
                     } else if !a.apk
                         && matches!(

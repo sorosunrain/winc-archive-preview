@@ -12,7 +12,7 @@ use paint::{Fonts, PaintBox};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     io::{self, BufRead, Write},
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -64,6 +64,52 @@ fn notify(tab: u64, method: &str, mut args: Value) -> Result<()> {
     send(json!({"jsonrpc":"2.0","method":format!("winc/{method}"),"params":args}))
 }
 
+// Windows also supplies a pre-created frame. Keep the parent open without
+// delete sharing, reject reparse points, and validate the actual file handle.
+#[cfg(windows)]
+pub(crate) fn write_frame(path: &Path, data: &[u8]) -> Result<()> {
+    use std::os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::AsRawHandle,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        FILE_SHARE_WRITE,
+    };
+    ensure!(path.is_absolute());
+    let dir = path.parent().context("No frame directory")?;
+    ensure!(dir
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("winc-view-")));
+    ensure!(path
+        .file_name()
+        .is_some_and(|n| !n.to_string_lossy().contains(':')));
+    let folder = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir)?;
+    let parent = folder.metadata()?;
+    ensure!(parent.is_dir() && parent.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file()
+            && meta.len() == 0
+            && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    );
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle remains open and info is writable for the entire call.
+    ensure!(unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } != 0);
+    ensure!(info.nNumberOfLinks == 1);
+    file.write_all(data)?;
+    Ok(())
+}
+
 // Preserve the host's pre-created inode. Do not follow links, create, or truncate files.
 #[cfg(unix)]
 fn write_frame(path: &Path, data: &[u8]) -> Result<()> {
@@ -97,7 +143,7 @@ fn write_frame(path: &Path, data: &[u8]) -> Result<()> {
     };
     ensure!(fd >= 0);
     // SAFETY: openat returned a fresh descriptor. The File is its sole owner.
-    let mut file = unsafe { File::from_raw_fd(fd) };
+    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
     let meta = file.metadata()?;
     ensure!(meta.is_file() && meta.uid() == owner && meta.len() == 0 && meta.nlink() == 1);
     file.write_all(data)?;
@@ -112,6 +158,7 @@ struct Host {
     tabs: HashMap<u64, Tab>,
     next: i64,
     fonts: Fonts,
+    dark: bool,
 }
 impl Host {
     fn dialog(&mut self, tab: u64) -> Result<()> {
@@ -177,8 +224,14 @@ impl Host {
         let factor = (pixels as f64 / (w * h) as f64).sqrt().min(1.);
         let width = ((w as f64 * factor) as u32).max(1);
         let height = ((h as f64 * factor) as u32).max(1);
-        let mut c = PaintBox::new(width, height, (scale * factor) as f32, &mut self.fonts)
-            .context("Could not allocate canvas")?;
+        let mut c = PaintBox::new(
+            width,
+            height,
+            (scale * factor) as f32,
+            self.dark,
+            &mut self.fonts,
+        )
+        .context("Could not allocate canvas")?;
         let events = params["events"]
             .as_array()
             .map(Vec::as_slice)
@@ -246,10 +299,20 @@ impl Host {
         };
         let params = &message["params"];
         if method == "winc/initialize" {
+            self.dark = params["appearance"]["dark"].as_bool().unwrap_or(true);
             CHINESE.store(
                 params["locale"].as_str().unwrap_or("zh").starts_with("zh"),
                 Ordering::Relaxed,
             );
+            return Ok(());
+        }
+        if method == "winc/appearanceChanged" {
+            if let Some(dark) = params["dark"].as_bool().filter(|d| *d != self.dark) {
+                self.dark = dark;
+                for &tab in self.tabs.keys() {
+                    notify(tab, "redrawCanvas", json!({"id":"browser"}))?;
+                }
+            }
             return Ok(());
         }
         let tab = params["tab"].as_u64().unwrap_or(0);
@@ -284,6 +347,7 @@ fn main() -> Result<()> {
         tabs: HashMap::new(),
         next: 0,
         fonts: Fonts::load()?,
+        dark: true,
     };
     let mut input = io::stdin().lock();
     while let Some(msg) = receive(&mut input)? {

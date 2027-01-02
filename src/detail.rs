@@ -14,7 +14,7 @@ pub struct Detail {
     pub dex: Option<Dex>,
     pub image: Option<RgbaImage>,
     pub message: String,
-    pub retry: bool,
+    pub problem: Option<Problem>,
     pub max_width: usize,
 }
 pub fn compression(f: &Entry) -> &str {
@@ -26,6 +26,10 @@ pub fn compression(f: &Entry) -> &str {
 }
 
 impl Detail {
+    pub fn needs_password(&self) -> bool {
+        self.problem == Some(Problem::Locked)
+    }
+
     pub fn load(
         a: &mut Archive,
         t: &Tree,
@@ -35,11 +39,6 @@ impl Detail {
     ) -> Self {
         let mut d = Self::default();
         let row = &t.nodes[i];
-        if a.challenge.is_some() && password.is_none() {
-            d.message = tr("加密压缩包", "Encrypted archive").into();
-            d.retry = true;
-            return d;
-        }
         let Some(id) = row.index else {
             if row.kind == Kind::Folder {
                 d.summary = format!(
@@ -72,8 +71,9 @@ impl Detail {
         d.summary = format!("{}    ·    {}", human(f.raw), compression(f));
         match data {
             Err(e) => {
-                d.retry = e == Problem::Locked;
+                d.problem = Some(e);
                 d.message = match e {
+                    Problem::Locked if password.is_none() => tr("加密文件", "Encrypted file"),
                     Problem::Locked => tr(
                         "密码不正确或文件已损坏",
                         "Incorrect password or damaged entry",
@@ -102,7 +102,19 @@ impl Detail {
         self.max_width = self
             .lines
             .iter()
-            .map(|s| s.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum())
+            .map(|s| {
+                s.chars()
+                    .map(|c| {
+                        if c == '\t' {
+                            4
+                        } else if c.is_ascii() {
+                            1
+                        } else {
+                            2
+                        }
+                    })
+                    .sum()
+            })
             .max()
             .unwrap_or(0)
     }
@@ -171,14 +183,9 @@ impl Detail {
                     .decode_without_bom_handling_and_without_replacement(sample)
                     .map(|s| s.into_owned())
             };
-            if let Some(mut text) = text {
-                if ext == "json" && sample.len() == bytes.len() {
-                    if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
-                        if let Ok(pretty) = serde_json::to_string_pretty(&json) {
-                            text = pretty
-                        }
-                    }
-                }
+            // JSON follows the same bounded text path. Re-serialization would
+            // lose duplicate keys, source order and numeric spelling.
+            if let Some(text) = text {
                 self.kind = ext.to_ascii_uppercase();
                 let mut truncated = sample.len() < bytes.len();
                 for line in text.lines().take(15001) {
@@ -191,7 +198,7 @@ impl Detail {
                         s.push('…');
                         truncated = true
                     }
-                    self.lines.push(s.replace('\t', "    "));
+                    self.lines.push(s);
                 }
                 if truncated {
                     self.summary
@@ -221,5 +228,20 @@ impl Detail {
             self.summary
                 .push_str(tr("    ·    前 64 KB", "    ·    First 64 KB"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_preserves_duplicate_keys_order_whitespace_and_literals() {
+        let source =
+            "{\n\t\"z\": 123456789012345678901234567890, \"a\":1.00e+08,\n  \"z\": \"\\u0061\"\n}";
+        let mut detail = Detail::default();
+        detail.decode("json", source.as_bytes(), &HashMap::new(), 0);
+        assert_eq!(detail.kind, "JSON");
+        assert_eq!(detail.lines.join("\n"), source);
     }
 }

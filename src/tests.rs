@@ -95,12 +95,12 @@ fn find_retains_nested_paths_and_respects_sorting() {
 
 #[test]
 fn frame_target_is_never_created_or_overwritten() {
-    use std::os::unix::fs::{symlink, DirBuilderExt};
+    use std::fs::File;
     let root = std::env::temp_dir().join(format!("winc-view-test-{}", std::process::id()));
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&root)
-        .unwrap();
+    let builder = &mut std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+    builder.create(&root).unwrap();
     let target = root.join("frame");
     assert!(write_frame(&target, b"pixels").is_err());
     File::create_new(&target).unwrap();
@@ -110,7 +110,10 @@ fn frame_target_is_never_created_or_overwritten() {
     let empty = root.join("other");
     File::create_new(&empty).unwrap();
     let link = root.join("link");
-    symlink(&empty, &link).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&empty, &link).unwrap();
+    #[cfg(windows)]
+    std::fs::hard_link(&empty, &link).unwrap();
     assert!(write_frame(&link, b"pixels").is_err());
     assert_eq!(std::fs::metadata(empty).unwrap().len(), 0);
     std::fs::remove_dir_all(root).unwrap();

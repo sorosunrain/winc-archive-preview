@@ -106,7 +106,7 @@ impl Screen<'_, '_, '_> {
                 w,
                 28.,
                 6.,
-                if active { 0x426493 } else { 0x484D55 },
+                if active { ACTIVE_EDGE } else { BUTTON_EDGE },
             );
             self.c.round(
                 x + 1.,
@@ -114,7 +114,7 @@ impl Screen<'_, '_, '_> {
                 w - 2.,
                 26.,
                 5.,
-                if active { 0x2C405D } else { 0x303339 },
+                if active { ACTIVE } else { BUTTON },
             );
         }
         self.c.icon(
@@ -150,7 +150,7 @@ impl Screen<'_, '_, '_> {
                 38.,
                 38.,
                 10.,
-                if a.apk { 0x2E403D } else { 0x403B32 },
+                if a.apk { APK_BADGE } else { ZIP_BADGE },
             );
             if a.apk {
                 for s in [-1., 1.] {
@@ -161,7 +161,7 @@ impl Screen<'_, '_, '_> {
                     )
                 }
                 self.c.dot(36., y + 6., 12., GREEN);
-                self.c.rect(24., y + 6., 24., 12., 0x2E403D);
+                self.c.rect(24., y + 6., 24., 12., APK_BADGE);
                 self.c.dot(31., y, 1.25, HEAD);
                 self.c.dot(41., y, 1.25, HEAD);
             } else {
@@ -214,18 +214,6 @@ impl Screen<'_, '_, '_> {
                 old,
             )
         }
-        if a.challenge.is_some() && w >= 245. {
-            end -= 35.;
-            self.button(
-                Action::Password,
-                if page.locked() { "lock" } else { "unlocked" },
-                "",
-                end,
-                y,
-                30.,
-                true,
-            )
-        }
         end -= 10.;
         let m = &page.manifest;
         let name = if m.package.is_empty() {
@@ -266,7 +254,7 @@ impl Screen<'_, '_, '_> {
                 return;
             }
             if left != x {
-                self.c.rect(left - 11., cy + 19., 1., 11., 0x474C55)
+                self.c.rect(left - 11., cy + 19., 1., 11., BUTTON_EDGE)
             }
             left += self
                 .c
@@ -404,14 +392,14 @@ impl Screen<'_, '_, '_> {
     fn table_header(&mut self, tree: &Tree, cols: &[Column], y: f32) {
         self.c.rect(0., y, self.l.w, BAR, COL);
         self.c.rect(0., y, self.l.w, 1., RULE);
-        self.c.rect(0., y + BAR - 1., self.l.w, 1., 0x17191D);
+        self.c.rect(0., y + BAR - 1., self.l.w, 1., RULE);
         for col in cols {
             let (x, w, k) = (col.x, col.w, col.key);
             let active = k == tree.sort;
             let left = k == 0 || k == 7;
             let pad = if k == 0 { 16. } else { 12. };
             if x > 0. {
-                self.c.rect(x, y + 8., 1., BAR - 16., 0x454952)
+                self.c.rect(x, y + 8., 1., BAR - 16., BUTTON_EDGE)
             }
             let tw = self.c.text(
                 col.name,
@@ -489,7 +477,7 @@ impl Screen<'_, '_, '_> {
         }
         let thumb = (room * room / (room + distance)).max(20.);
         let y = start + off / distance * (room - thumb);
-        self.c.round(self.l.w - 6., y, 4., thumb, 2., 0x626B77);
+        self.c.round(self.l.w - 6., y, 4., thumb, 2., THUMB);
         self.hit(
             self.l.w - 12.,
             y,
@@ -540,7 +528,7 @@ impl Screen<'_, '_, '_> {
             };
             if active {
                 self.c.rect(0., y, l.w, ROW, SELECT);
-                self.c.rect(0., y, 3., ROW, 0x609FFA)
+                self.c.rect(0., y, 3., ROW, ACCENT)
             }
             self.hit(
                 0.,
@@ -554,7 +542,7 @@ impl Screen<'_, '_, '_> {
                 },
             );
             let fg = if active {
-                0xF0F5FF
+                SELECT_TEXT
             } else if n.external || (!dex && n.count == 0) {
                 MUTED
             } else {
@@ -585,7 +573,7 @@ impl Screen<'_, '_, '_> {
                         } else {
                             let method = n.kind == Kind::Method;
                             self.c
-                                .dot(px, mid, 7., if method { 0x443653 } else { 0x313F58 });
+                                .dot(px, mid, 7., if method { METHOD_BADGE } else { ACTIVE });
                             self.c.text(
                                 if method { "m" } else { "C" },
                                 px - 7.,
@@ -641,7 +629,7 @@ impl Screen<'_, '_, '_> {
                         width,
                         8.,
                         3.,
-                        if active { 0x405B80 } else { 0x30343A },
+                        if active { ACTIVE_TRACK } else { TRACK },
                     );
                     if share > 0. {
                         self.c.round(
@@ -650,7 +638,7 @@ impl Screen<'_, '_, '_> {
                             (width * share as f32).max(2.),
                             8.,
                             3.,
-                            if active { 0xFF9656 } else { 0xF08042 },
+                            METER,
                         )
                     }
                     continue;
@@ -662,7 +650,7 @@ impl Screen<'_, '_, '_> {
                     3 => human(n.size),
                     4 => {
                         tint = match n.delta().signum() {
-                            1 => 0xF69D84,
+                            1 => INCREASE,
                             -1 => GREEN,
                             _ => DIM,
                         };
@@ -699,17 +687,17 @@ impl Screen<'_, '_, '_> {
         let d = &self.p.detail;
         let mid = l.bottom + l.lower_room / 2.;
         if !d.message.is_empty() {
-            let cy = if d.retry { mid - 18. } else { mid };
-            if d.retry && l.lower_room >= 135. {
+            let cy = if d.needs_password() { mid - 18. } else { mid };
+            if d.needs_password() && l.lower_room >= 135. {
                 self.c.icon("lock", l.w / 2., cy - 27., GOLD)
             }
             self.c
                 .text(&d.message, 10., cy, l.w - 20., MUTED, 13., 0, 0.5);
-            if d.retry {
+            if d.needs_password() {
                 let label = tr("输入密码", "Enter password");
                 let width = if label == "输入密码" { 100. } else { 133. };
                 self.button(
-                    Action::Password,
+                    Action::Password(self.p.selected),
                     "lock",
                     label,
                     (l.w - width) / 2.,
@@ -755,7 +743,7 @@ impl Screen<'_, '_, '_> {
                 44.
             };
             if gutter > 0. {
-                self.c.rect(gutter, l.bottom, 1., l.lower_room, 0x303339)
+                self.c.rect(gutter, l.bottom, 1., l.lower_room, RULE)
             }
             let from = ((self.p.lower / 21.) as usize).saturating_sub(1);
             let left = gutter + 14.;
@@ -774,6 +762,13 @@ impl Screen<'_, '_, '_> {
                 self.c
                     .clip_text(left - 2., l.bottom, l.w - left - 4., l.lower_room);
                 let x = left - self.p.horizontal;
+                let expanded;
+                let line = if line.contains('\t') {
+                    expanded = line.replace('\t', "    ");
+                    &expanded
+                } else {
+                    line
+                };
                 if d.kind == "JSON" || d.kind == "XML" {
                     let sep = if d.kind == "JSON" { ':' } else { '=' };
                     if let Some(pos) = line.find(sep) {
@@ -791,7 +786,7 @@ impl Screen<'_, '_, '_> {
                         x,
                         y,
                         42000.,
-                        if d.kind == "HEX" { 0xB6C5D8 } else { FG },
+                        if d.kind == "HEX" { HEX } else { FG },
                         12.5,
                         2,
                         0.,
@@ -846,7 +841,7 @@ impl Screen<'_, '_, '_> {
             .text(&name, 39., y, (l.w * 0.47).min(end - 38.), FG, 13., 1, 0.);
         let x = 39. + width + 16.;
         if x + 18. < end && !page.detail.summary.is_empty() {
-            self.c.rect(x - 2., y - 6., 1., 12., 0x474B52);
+            self.c.rect(x - 2., y - 6., 1., 12., BUTTON_EDGE);
             let short;
             let summary = if let Some(d) = page.detail.dex.as_ref().filter(|_| end - x < 346.) {
                 short = format!(
@@ -865,17 +860,17 @@ impl Screen<'_, '_, '_> {
             self.c
                 .text(summary, x + 12., y, end - x - 12., MUTED, 12., 0, 0.);
         }
-        self.c.rect(0., l.split - 1., l.w, 1., 0x101114);
+        self.c.rect(0., l.split - 1., l.w, 1., RULE);
         self.c.rect(0., l.split, l.w, 1., RULE);
         self.c
-            .round((l.w - 36.) / 2., l.split - 2., 36., 4., 2., 0x575E69);
+            .round((l.w - 36.) / 2., l.split - 2., 36., 4., 2., THUMB);
         self.hit(0., l.split - 5., l.w, 10., Action::Split);
         if !page.status.is_empty() && l.w > 95. {
             let size = (l.w - 20.).min(356.);
             let left = (l.w - size) / 2.;
-            self.c.round(left, l.h - 45., size, 34., 7., 0x4E4850);
+            self.c.round(left, l.h - 45., size, 34., 7., BUTTON_EDGE);
             self.c
-                .round(left + 1., l.h - 44., size - 2., 32., 6., 0x322F33);
+                .round(left + 1., l.h - 44., size - 2., 32., 6., BUTTON);
             self.c.text(
                 &page.status,
                 left + 14.,
@@ -897,7 +892,6 @@ fn keyboard(p: &mut Page, key: &str, l: Layout) {
     match key {
         "/" | "f" => return p.action(Find),
         "r" => return p.action(Reload),
-        "Enter" if p.detail.retry => return p.action(Password),
         _ => {}
     }
     let dex = p.focus_lower && p.detail.dex.is_some();

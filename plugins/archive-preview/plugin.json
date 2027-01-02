@@ -2,10 +2,10 @@
   "$schema": "https://winc.si/schema/plugin.schema.json",
   "manifestVersion": 1,
   "type": "code",
-  "id": "wp.plugin.winc.archive-preview",
+  "id": "sorosunrain.archive-preview",
   "name": "%name%",
   "description": "%description%",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "winc": ">=0.4.0",
   "license": "MIT",
   "categories": [

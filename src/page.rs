@@ -12,7 +12,7 @@ pub enum Action {
     Find,
     Compare,
     Reload,
-    Password,
+    Password(usize),
     Mapping,
     Hide,
     Sort(u8),
@@ -60,7 +60,7 @@ impl Page {
             }
         }
         let detail = Detail::load(&mut a, &tree, selected, None, &HashMap::new());
-        let mut p = Self {
+        Ok(Self {
             archive: a,
             previous: None,
             tree,
@@ -81,14 +81,7 @@ impl Page {
             waiting: None,
             focus_lower: false,
             pass: None,
-        };
-        if p.archive.challenge.is_some() {
-            p.prompt(false)
-        }
-        Ok(p)
-    }
-    pub fn locked(&self) -> bool {
-        self.archive.challenge.is_some() && self.pass.is_none()
+        })
     }
     pub fn select(&mut self, i: usize) {
         if i >= self.tree.nodes.len() {
@@ -108,7 +101,7 @@ impl Page {
         )
     }
     fn prompt(&mut self, failed: bool) {
-        if self.waiting.is_some() || self.archive.challenge.is_none() {
+        if self.waiting.is_some() || !self.detail.needs_password() {
             return;
         }
         let title = if failed {
@@ -117,11 +110,15 @@ impl Page {
             format!(
                 "{} · {}",
                 tr("输入密码", "Enter password"),
-                self.archive.filename().chars().take(45).collect::<String>()
+                self.tree.nodes[self.selected]
+                    .name
+                    .chars()
+                    .take(45)
+                    .collect::<String>()
             )
         };
         self.ask = Some((
-            Action::Password,
+            Action::Password(self.selected),
             "showInput",
             json!({"title":title,"value":"","placeholder":tr("密码","Password"),"password":true}),
         ))
@@ -168,45 +165,26 @@ impl Page {
         self.waiting = None;
         self.status.clear();
         match action {
-            Action::Password => {
+            Action::Password(row) => {
                 let Value::String(value) = result["value"].take() else {
                     return;
                 };
                 let pass = Zeroizing::new(value);
-                let Some(mut probe) = self.archive.challenge else {
+                // A delayed answer belongs only to the entry that requested it.
+                if row != self.selected || !self.detail.needs_password() {
                     return;
-                };
-                if let Some(id) = self.tree.nodes[self.selected].index {
-                    if self.archive.files[id].locked
-                        && (self.pass.is_some() || self.archive.files[id].raw < 8 * MB)
-                    {
-                        probe = id
-                    }
                 }
-                match self.archive.read(probe, Some(pass.as_str()), 72 * MB) {
-                    Ok(_) => {
-                        self.pass = Some(pass);
-                        self.select(self.selected)
-                    }
-                    Err(Problem::Large) => {
-                        self.status = tr(
-                            "加密文件超过 72 MB 预览上限",
-                            "Encrypted file exceeds 72 MB preview limit",
-                        )
-                        .into()
-                    }
-                    Err(Problem::Changed) => {
-                        self.status =
-                            tr("文件已变化，请刷新", "File changed. Reload to continue.").into()
-                    }
-                    Err(_) => {
-                        self.status = tr(
-                            "密码不正确或文件已损坏",
-                            "Incorrect password or damaged entry",
-                        )
-                        .into();
-                        self.prompt(true)
-                    }
+                self.detail = Detail::load(
+                    &mut self.archive,
+                    &self.tree,
+                    row,
+                    Some(pass.as_str()),
+                    &self.mapping,
+                );
+                match self.detail.problem {
+                    None => self.pass = Some(pass),
+                    Some(Problem::Locked) => self.prompt(true),
+                    _ => {}
                 }
             }
             Action::Find => {
@@ -242,7 +220,7 @@ impl Page {
     pub fn action(&mut self, a: Action) {
         use Action::*;
         match a {
-            Password => self.prompt(false),
+            Password(row) if row == self.selected => self.prompt(false),
             Hide => self.status.clear(),
             Find if !self.filter.is_empty() => {
                 self.filter.clear();
@@ -288,7 +266,8 @@ impl Page {
                     n.open = !n.open;
                     self.tree.rebuild(&self.filter)
                 }
-                self.select(i)
+                self.select(i);
+                self.prompt(false);
             }
             Dex(i) => {
                 if let Some(d) = self.detail.dex.as_mut() {

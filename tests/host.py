@@ -4,7 +4,8 @@ import binascii
 import json
 import os
 from pathlib import Path
-import select
+import queue
+import threading
 import struct
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import time
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAM = ROOT / "plugins/archive-preview/.winc-bin/archive-preview"
+PROGRAM = ROOT / "plugins/archive-preview/.winc-bin" / ("archive-preview.exe" if os.name == "nt" else "archive-preview")
 
 
 def png(path, w, h, rgba):
@@ -33,10 +34,20 @@ class Host:
         argv = [str(program)] if not arch else ["/usr/bin/arch", "-"+arch, str(program)]
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.buffer = b""
+        self.chunks = queue.Queue()
+        threading.Thread(target=self.read_pipe, daemon=True).start()
         self.request = 500
         self.tab = 1
         self.history = []
-        self.event("initialize", locale=locale, protocol=1, settings={})
+        self.event("initialize", locale=locale, protocol=1, settings={}, appearance={"dark": False})
+
+    def read_pipe(self):
+        # Windows select() only accepts sockets, not the plugin's stdout pipe.
+        while True:
+            chunk = os.read(self.proc.stdout.fileno(), 65536)
+            self.chunks.put(chunk)
+            if not chunk:
+                return
 
     def write(self, **message):
         b = json.dumps(dict(jsonrpc="2.0", **message), ensure_ascii=False).encode()
@@ -58,9 +69,10 @@ class Host:
                         self.history.append(msg)
                     return msg
             wait = deadline-time.monotonic()
-            if wait <= 0 or not select.select([self.proc.stdout], [], [], wait)[0]:
+            try:
+                block = self.chunks.get(timeout=max(0, wait))
+            except queue.Empty:
                 raise TimeoutError(self.history[-2:])
-            block = os.read(self.proc.stdout.fileno(), 65536)
             if not block:
                 raise EOFError(self.proc.poll())
             self.buffer += block
@@ -70,13 +82,11 @@ class Host:
         assert msg.get("method") == "winc/"+method, msg
         return msg
 
-    def open(self, path, locked=False):
+    def open(self, path):
         self.event("pageOpened", path=str(path.resolve()), remote=None)
         node = self.expect("render")["params"]["nodes"][0]
         assert node["id"] == "browser" and node["type"] == "canvas"
-        prompt = self.expect("showInput") if locked else None
         self.expect("redrawCanvas")
-        return prompt
 
     def frame(self, w=1160, h=746, events=None, out=None, scale=1, inline=False):
         self.request += 1
