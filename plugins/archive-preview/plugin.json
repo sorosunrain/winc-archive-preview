@@ -12,27 +12,46 @@
     "viewers"
   ],
   "platforms": [
-    "macos"
+    "macos",
+    "windows"
   ],
   "permissions": [
     {
       "kind": "process",
       "command": "${plugin:dir}/.winc-bin/archive-preview",
       "args": []
+    },
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/archive-preview.exe",
+      "args": []
     }
   ],
   "main": {
-    "command": "${plugin:dir}/.winc-bin/archive-preview",
+    "command": {
+      "macos": "${plugin:dir}/.winc-bin/archive-preview",
+      "windows": "${plugin:dir}/.winc-bin/archive-preview.exe"
+    },
     "binaries": {
       "macos-arm64": {
-        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.0/archive-preview-macos-arm64.zip",
-        "sha256": "65b98dcc66676d22c496311848d8ff46160265205b1288d3eca0bc73d44d06f0",
-        "size": 1300501
+        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.1/archive-preview-macos-arm64.zip",
+        "sha256": "b8e89656b620ea349af228290e8d381feb66b053cfe7c7ce6f6f1977eafe9ef6",
+        "size": 1294967
       },
       "macos-x64": {
-        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.0/archive-preview-macos-x64.zip",
-        "sha256": "64dba2991f4602a46c7db04d3b816a4e13418aa80821d61b82f0649d034116a8",
-        "size": 1439833
+        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.1/archive-preview-macos-x64.zip",
+        "sha256": "29a38f1cf70322adecf6b11e9dffc4e903f6f0504cdde9a72362649bf44a2206",
+        "size": 1438012
+      },
+      "windows-arm64": {
+        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.1/archive-preview-windows-arm64.zip",
+        "sha256": "b835d197f5f8df4000b9e0d5cc4115328b50c96317c3091165e2bed7f98a6047",
+        "size": 1326822
+      },
+      "windows-x64": {
+        "url": "https://github.com/sorosunrain/winc-archive-preview/releases/download/1.0.1/archive-preview-windows-x64.zip",
+        "sha256": "5961d73faeb766cec3d196cca485410bf8a46632ab424f90eeb078f25797a0c1",
+        "size": 1412790
       }
     }
   },
